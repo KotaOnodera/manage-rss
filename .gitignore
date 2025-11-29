@@ -1,0 +1,6 @@
+# Google Apps Script
+.clasp.json
+node_modules/
+creds.json
+*.log
+.DS_Store
