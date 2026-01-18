@@ -96,7 +96,15 @@ ${content.substring(0, 12000)}`;
             throw new Error('OpenAI API Error: ' + responseData.error.message);
         }
 
-        return responseData.choices[0].message.content;
+        if (!responseData.choices || responseData.choices.length === 0) {
+            throw new Error('OpenAI API Error: empty response choices');
+        }
+        const message = responseData.choices[0].message;
+        if (!message || !message.content) {
+            throw new Error('OpenAI API Error: missing response content');
+        }
+
+        return message.content;
     }
 
     /**

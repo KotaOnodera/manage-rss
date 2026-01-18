@@ -53,6 +53,9 @@ class NotionClient {
    * @returns {string} Created page ID
    */
   createPage(article) {
+    if (!this.databaseId) {
+      throw new Error("Notion Database ID is required");
+    }
     const payload = this._buildPayload(article);
     return this._callAPI(payload);
   }
@@ -140,6 +143,10 @@ class NotionClient {
     };
 
     const response = UrlFetchApp.fetch(this.endpoint, options);
+    const status = response.getResponseCode();
+    if (status < 200 || status >= 300) {
+      throw new Error("Notion API Error: HTTP " + status);
+    }
     const responseData = JSON.parse(response.getContentText());
 
     if (responseData.object === "error") {

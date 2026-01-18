@@ -8,6 +8,7 @@ Google Apps Script (GAS) を使用して RSS/Atom フィードを取得し、Goo
 - **スプレッドシート管理**: 購読するフィードの管理や、取得した記事のログ保存をスプレッドシートで行います。
 - **Google Chat 通知**: 新着記事を Google Chat (Webhook) に通知します。
 - **柔軟なスケジュール**: 毎時実行と日次実行のフィードを個別に設定可能です。
+- **記事要約ライブラリ**: OpenAI API を使って記事を要約し、Notion に保存するためのライブラリを含みます（任意使用）。
 
 ## セットアップ
 
@@ -55,6 +56,16 @@ GAS エディタの「プロジェクトの設定」>「スクリプト プロ�
 | `SHEET_NAME_RSS_MASTER` | `RSS_Master` |
 | `SHEET_NAME_TECH_BLOG` | `Tech_Blog` |
 
+#### 任意: 記事要約ライブラリ用（OpenAI / Notion）
+
+記事要約ライブラリを使う場合のみ設定してください。
+
+| プロパティ名 | 値 |
+| :--- | :--- |
+| `OPENAI_API_KEY` | OpenAI API Key |
+| `NOTION_API_KEY` | Notion Integration Token |
+| `NOTION_DATABASE_ID` | Notion Database ID |
+
 ### 4. トリガーの設定
 
 GAS エディタの「トリガー」メニューから、以下のトリガーを設定してください。
@@ -67,6 +78,28 @@ GAS エディタの「トリガー」メニューから、以下のトリガー�
 1. `RSS_Master` シートに行を追加し、購読したい RSS フィードの情報を入力します。
 2. トリガーによりスクリプトが実行されると、新着記事が `Tech_Blog` シートに追記され、指定した Webhook URL に通知が飛びます。
 3. 手動で実行する場合は、GAS エディタから `runHourly` または `runDaily` 関数を実行してください。
+
+## 記事要約ライブラリ
+
+`Library/ArticleSummarizer.js` は、URL から本文を抽出し OpenAI で要約するためのライブラリです。必要に応じて別の GAS プロジェクトからも利用できます。
+
+### 使い方（例）
+
+```javascript
+function summarizeOne() {
+  const result = summarizeUrl("https://example.com/article", {
+    openaiApiKey: "YOUR_OPENAI_KEY",
+    model: "gpt-5.2"
+  });
+  console.log(result);
+}
+```
+
+Notion への保存は `Library/NotionClient.js` を直接呼び出して行います。例として `createPage` に `{ url, title, summary, tags }` を渡します。
+
+## テスト
+
+`test/LibraryTest.js` に OpenAI と ArticleSummarizer の簡易テストがあります。GAS エディタで `runAllTests` を実行してください。
 
 ## ライセンス
 

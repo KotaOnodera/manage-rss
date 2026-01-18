@@ -49,6 +49,9 @@ class ArticleSummarizer {
    * @returns {Object} { url, title, summary: [], tags: [] }
    */
   summarize(url) {
+    if (!url) {
+      throw new Error("URL is required");
+    }
     const content = this.fetchContent(url);
     if (!content) {
       throw new Error("Failed to fetch content from: " + url);
@@ -64,6 +67,9 @@ class ArticleSummarizer {
    * @returns {Array<Object>} Array of results
    */
   processMultiple(urls, options = {}) {
+    if (!urls || urls.length === 0) {
+      return [];
+    }
     const delayMs = options.delayMs || 1000;
     const results = [];
 
@@ -101,6 +107,7 @@ class ArticleSummarizer {
    * @private
    */
   _extractMainContent(html) {
+    if (!html) return "";
     // Remove script and style tags
     let content = html.replace(/<script[^>]*>[\s\S]*?<\/script>/gi, "");
     content = content.replace(/<style[^>]*>[\s\S]*?<\/style>/gi, "");
