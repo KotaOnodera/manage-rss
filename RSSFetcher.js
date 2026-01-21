@@ -14,7 +14,12 @@ class RSSFetcher {
     fetchNewItems(url, lastUpdated) {
         const items = [];
         try {
-            const response = UrlFetchApp.fetch(url);
+            const response = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
+            const status = response.getResponseCode();
+            if (status < 200 || status >= 300) {
+                console.warn(`[WARN] RSS Fetch Error (${url}): HTTP ${status}`);
+                return items;
+            }
             const xml = XmlService.parse(response.getContentText());
             const root = xml.getRootElement();
 
@@ -31,31 +36,11 @@ class RSSFetcher {
             }
 
             for (const entry of entries) {
-                let title, link, pubDateObj, summary = '';
+                const parsed = this._parseEntry(entry, isAtom);
+                if (!parsed) continue;
+                const { title, link, pubDateObj, summary } = parsed;
 
-                if (!isAtom) {
-                    // RSS 2.0
-                    title = entry.getChildText('title');
-                    link = entry.getChildText('link');
-                    const pubDateStr = entry.getChildText('pubDate') || entry.getChildText('date');
-                    pubDateObj = new Date(pubDateStr);
-                    summary = entry.getChildText('description');
-                } else {
-                    // Atom
-                    const ns = entry.getNamespace();
-                    title = entry.getChildText('title', ns);
-                    const linkElem = entry.getChild('link', ns);
-                    link = linkElem ? linkElem.getAttribute('href').getValue() : '';
-                    const publishedStr = entry.getChildText('published', ns) || entry.getChildText('updated', ns);
-                    pubDateObj = new Date(publishedStr);
-                    summary = entry.getChildText('summary', ns) || entry.getChildText('content', ns);
-                }
-
-                if (summary) {
-                    summary = this.cleanAndTruncateText(summary, 50);
-                } else {
-                    summary = '';
-                }
+                const safeSummary = summary ? this.cleanAndTruncateText(summary, 50) : '';
 
                 if (isNaN(pubDateObj.getTime())) continue;
 
@@ -64,7 +49,7 @@ class RSSFetcher {
                         title: title,
                         link: link,
                         date: pubDateObj,
-                        summary: summary
+                        summary: safeSummary
                     });
                 }
             }
@@ -89,5 +74,35 @@ class RSSFetcher {
             return text.substring(0, maxLength) + '...';
         }
         return text;
+    }
+
+    /**
+     * Parses an RSS/Atom entry into a normalized object.
+     * @param {GoogleAppsScript.XML_Service.Element} entry
+     * @param {boolean} isAtom
+     * @returns {{title: string, link: string, pubDateObj: Date, summary: string}|null}
+     * @private
+     */
+    _parseEntry(entry, isAtom) {
+        if (!entry) return null;
+        if (!isAtom) {
+            // RSS 2.0
+            const title = entry.getChildText('title') || '';
+            const link = entry.getChildText('link') || '';
+            const pubDateStr = entry.getChildText('pubDate') || entry.getChildText('date') || '';
+            const pubDateObj = new Date(pubDateStr);
+            const summary = entry.getChildText('description') || '';
+            return { title, link, pubDateObj, summary };
+        }
+
+        // Atom
+        const ns = entry.getNamespace();
+        const title = entry.getChildText('title', ns) || '';
+        const linkElem = entry.getChild('link', ns);
+        const link = linkElem && linkElem.getAttribute('href') ? linkElem.getAttribute('href').getValue() : '';
+        const publishedStr = entry.getChildText('published', ns) || entry.getChildText('updated', ns) || '';
+        const pubDateObj = new Date(publishedStr);
+        const summary = entry.getChildText('summary', ns) || entry.getChildText('content', ns) || '';
+        return { title, link, pubDateObj, summary };
     }
 }

@@ -20,13 +20,9 @@ class SpreadsheetHandler {
     init() {
         try {
             this.ss = SpreadsheetApp.openById(this.config.SPREADSHEET_ID);
-            this.rssSheet = this.ss.getSheetByName(this.config.SHEET_NAME_RSS_MASTER);
-            this.techBlogSheet = this.ss.getSheetByName(this.config.SHEET_NAME_TECH_BLOG);
-
-            if (!this.rssSheet || !this.techBlogSheet) {
-                console.error('[ERROR] Sheet Not Found');
-                return false;
-            }
+            this.rssSheet = this._getSheet(this.config.SHEET_NAME_RSS_MASTER);
+            this.techBlogSheet = this._getSheet(this.config.SHEET_NAME_TECH_BLOG);
+            if (!this.rssSheet || !this.techBlogSheet) return false;
             return true;
         } catch (e) {
             console.error(`[ERROR] Spreadsheet Open Error: ${e.message}`);
@@ -39,6 +35,10 @@ class SpreadsheetHandler {
      * @returns {Array<Object>} Array of RSS data objects.
      */
     getRSSData() {
+        if (!this.rssSheet) {
+            console.error('[ERROR] RSS sheet is not initialized.');
+            return [];
+        }
         const lastRow = this.rssSheet.getLastRow();
         if (lastRow < 2) {
             console.warn('[WARN] RSS_Master is empty.');
@@ -69,6 +69,10 @@ class SpreadsheetHandler {
      * @param {Date} date New date.
      */
     updateLastUpdated(rowIndex, date) {
+        if (!this.rssSheet) {
+            console.error('[ERROR] RSS sheet is not initialized.');
+            return;
+        }
         // F列(6列目)を更新
         this.rssSheet.getRange(rowIndex, 6).setValue(date);
     }
@@ -80,6 +84,10 @@ class SpreadsheetHandler {
      * @param {Date} now Current timestamp.
      */
     appendLog(item, siteName, now) {
+        if (!this.techBlogSheet) {
+            console.error('[ERROR] Tech_Blog sheet is not initialized.');
+            return;
+        }
         this.techBlogSheet.appendRow([
             item.title,
             item.link,
@@ -87,5 +95,20 @@ class SpreadsheetHandler {
             now,
             item.date
         ]);
+    }
+
+    /**
+     * Gets a sheet by name with error handling.
+     * @param {string} sheetName
+     * @returns {GoogleAppsScript.Spreadsheet.Sheet|null}
+     * @private
+     */
+    _getSheet(sheetName) {
+        const sheet = this.ss.getSheetByName(sheetName);
+        if (!sheet) {
+            console.error(`[ERROR] Sheet Not Found: ${sheetName}`);
+            return null;
+        }
+        return sheet;
     }
 }

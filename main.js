@@ -17,12 +17,7 @@
  */
 function runHourly() {
   const now = new Date();
-  const hour = now.getHours();
-
-  // AM1:00〜AM8:00の間は実行しない (1時台〜7時台はスキップ、8時から再開)
-  // hour >= 1 && hour < 8 とすることで、1:00〜7:59までを対象とします
-  if (hour >= 1 && hour < 8) {
-    console.log(`[INFO] 現在時刻は${hour}時のため、深夜停止時間帯(AM1:00-AM8:00)として処理をスキップします。`);
+  if (shouldSkipHourly(now)) {
     return;
   }
 
@@ -61,56 +56,90 @@ function processRSSFlow(targetFrequency) {
   const now = new Date();
 
   rssData.forEach(row => {
-    // 1. 有効チェック
-    if (!row.isEnabled) return;
-
-    // 2. 頻度チェック
-    if (row.frequency !== targetFrequency) return;
-
-    if (!row.rssUrl) return;
-
-    let lastUpdated = row.lastUpdatedStr ? new Date(row.lastUpdatedStr) : new Date(0);
-
     try {
-      console.log(`[DEBUG] Processing: ${row.siteName} (${row.frequency})`);
-      const newItems = rssFetcher.fetchNewItems(row.rssUrl, lastUpdated);
-
-      if (newItems.length > 0) {
-        // 送信先の決定 (G列の値を直接使用)
-        let targetUrls = [];
-        if (row.webhookUrlStr && row.webhookUrlStr.toString().trim() !== "") {
-          // VLOOKUPの結果がカンマ区切りで複数URLを含んでいる場合にも対応
-          const urls = row.webhookUrlStr.toString().split(',');
-          urls.forEach(u => {
-            const url = u.trim();
-            if (url.startsWith('http')) {
-              targetUrls.push(url);
-            }
-          });
-        }
-
-        targetUrls = [...new Set(targetUrls)];
-
-        if (targetUrls.length === 0) {
-          console.warn(`[WARN] No valid Webhook URL found in Column G for ${row.siteName}.`);
-        } else {
-          // 古い順に通知処理
-          newItems.reverse().forEach(item => {
-            // Tech_Blogシートに出力
-            sheetHandler.appendLog(item, row.siteName, now);
-
-            // Chat送信
-            chatNotifier.post(targetUrls, item, row.siteName, row.iconUrl, row.tagInfo);
-          });
-        }
-
-        // 最終更新日時を更新
-        sheetHandler.updateLastUpdated(row.rowIndex, now);
-        console.log(`[DEBUG] -> Updated LastUpdated time for ${row.siteName}`);
-      }
+      processRow(row, {
+        targetFrequency,
+        now,
+        rssFetcher,
+        chatNotifier,
+        sheetHandler
+      });
     } catch (e) {
-      console.error(`[ERROR] Processing Error ${row.siteName}: ${e.message}`);
+      const siteName = row && row.siteName ? row.siteName : 'Unknown';
+      console.error(`[ERROR] Processing Error ${siteName}: ${e.message}`);
     }
   });
   console.log(`[DEBUG] processRSSFlow finished.`);
+}
+
+/**
+ * 深夜停止時間帯を判定する。
+ * @param {Date} now
+ * @returns {boolean}
+ */
+function shouldSkipHourly(now) {
+  const hour = now.getHours();
+  // AM1:00〜AM8:00の間は実行しない (1:00〜7:59)
+  if (hour >= 1 && hour < 8) {
+    console.log(`[INFO] 現在時刻は${hour}時のため、深夜停止時間帯(AM1:00-AM8:00)として処理をスキップします。`);
+    return true;
+  }
+  return false;
+}
+
+/**
+ * 1行分の処理を行う。
+ * @param {Object} row
+ * @param {Object} ctx
+ */
+function processRow(row, ctx) {
+  if (!row || !row.isEnabled) return;
+  if (row.frequency !== ctx.targetFrequency) return;
+  if (!row.rssUrl) return;
+
+  const lastUpdated = normalizeDate(row.lastUpdatedStr);
+  console.log(`[DEBUG] Processing: ${row.siteName} (${row.frequency})`);
+
+  const newItems = ctx.rssFetcher.fetchNewItems(row.rssUrl, lastUpdated);
+  if (!newItems || newItems.length === 0) return;
+
+  const targetUrls = parseWebhookUrls(row.webhookUrlStr);
+  if (targetUrls.length === 0) {
+    console.warn(`[WARN] No valid Webhook URL found in Column G for ${row.siteName}.`);
+  } else {
+    // 古い順に通知処理
+    newItems.reverse().forEach(item => {
+      ctx.sheetHandler.appendLog(item, row.siteName, ctx.now);
+      ctx.chatNotifier.post(targetUrls, item, row.siteName, row.iconUrl, row.tagInfo);
+    });
+  }
+
+  ctx.sheetHandler.updateLastUpdated(row.rowIndex, ctx.now);
+  console.log(`[DEBUG] -> Updated LastUpdated time for ${row.siteName}`);
+}
+
+/**
+ * Webhookの文字列を正規化して配列化する。
+ * @param {string} webhookUrlStr
+ * @returns {Array<string>}
+ */
+function parseWebhookUrls(webhookUrlStr) {
+  if (!webhookUrlStr) return [];
+  const raw = webhookUrlStr.toString().split(',');
+  const urls = raw
+    .map(u => u.trim())
+    .filter(u => u.startsWith('http'));
+  return [...new Set(urls)];
+}
+
+/**
+ * 日付の文字列を安全にDate化する。
+ * @param {string|Date} dateValue
+ * @returns {Date}
+ */
+function normalizeDate(dateValue) {
+  if (!dateValue) return new Date(0);
+  const date = dateValue instanceof Date ? dateValue : new Date(dateValue);
+  if (isNaN(date.getTime())) return new Date(0);
+  return date;
 }
