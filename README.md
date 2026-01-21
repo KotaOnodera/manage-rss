@@ -7,8 +7,29 @@ Google Apps Script (GAS) を使用して RSS/Atom フィードを取得し、Goo
 - **RSS/Atom 対応**: RSS 2.0 および Atom フィードのパースに対応しています。
 - **スプレッドシート管理**: 購読するフィードの管理や、取得した記事のログ保存をスプレッドシートで行います。
 - **Google Chat 通知**: 新着記事を Google Chat (Webhook) に通知します。
-- **柔軟なスケジュール**: 毎時実行と日次実行のフィードを個別に設定可能です。
+- **柔軟なスケジュール**: 毎時実行と日次実行のフィードを個別に設定可能です。毎時実行は深夜帯 (AM1:00〜AM8:00) を自動スキップします。
 - **記事要約ライブラリ**: OpenAI API を使って記事を要約し、Notion に保存するためのライブラリを含みます（任意使用）。
+
+## アーキテクチャ
+![](./doc/architecture.svg)
+
+## ファイル構成
+
+```
+├── main.js                 # エントリーポイント (runHourly, runDaily)
+├── Config.js               # スクリプトプロパティの読み込み・検証
+├── SpreadsheetHandler.js   # スプレッドシート操作
+├── RSSFetcher.js           # RSS/Atom フィード取得・パース
+├── ChatNotifier.js         # Google Chat 通知
+├── Library/
+│   ├── ArticleSummarizer.js  # 記事要約の統括クラス
+│   ├── OpenAIClient.js       # OpenAI API クライアント
+│   └── NotionClient.js       # Notion API クライアント
+├── test/
+│   └── LibraryTest.js        # テスト関数
+├── appsscript.json         # GAS プロジェクト設定
+└── architecture.drawio     # アーキテクチャ図
+```
 
 ## セットアップ
 
@@ -71,6 +92,7 @@ GAS エディタの「プロジェクトの設定」>「スクリプト プロ�
 GAS エディタの「トリガー」メニューから、以下のトリガーを設定してください。
 
 - **runHourly**: 時間主導型 > 時間ベースのタイマー > 1時間おき
+  - ※ AM1:00〜AM8:00 は自動的にスキップされます
 - **runDaily**: 時間主導型 > 日付ベースのタイマー > 午前 9時〜10時 (任意の時間)
 
 ## 使い方
