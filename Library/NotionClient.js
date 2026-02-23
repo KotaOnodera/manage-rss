@@ -2,12 +2,16 @@
  * NotionClient Class
  * Handles Notion API interactions for creating and updating pages.
  * @class
+ * @example
+ * const client = new NotionClient({ apiKey: "YOUR_KEY", databaseId: "DB_ID" });
  */
 class NotionClient {
   /**
    * @param {Object} options
    * @param {string} options.apiKey - Notion Integration Token
    * @param {string} options.databaseId - Target Database ID
+   * @example
+   * const client = new NotionClient({ apiKey: "YOUR_KEY", databaseId: "DB_ID" });
    */
   constructor(options = {}) {
     this.apiKey =
@@ -29,6 +33,8 @@ class NotionClient {
    * APIキーが存在しない場合はnullを返す。
    * @param {Object} options
    * @returns {NotionClient|null}
+   * @example
+   * const client = NotionClient.createFromOptions({ notionApiKey: "YOUR_KEY" });
    */
   static createFromOptions(options = {}) {
     const apiKey =
@@ -51,6 +57,8 @@ class NotionClient {
    * Creates a new page in Notion database.
    * @param {Object} article - Article data { url, title, summary: [], tags: [] }
    * @returns {string} Created page ID
+   * @example
+   * const id = client.createPage({ url: "https://example.com", title: "Title", summary: [], tags: [] });
    */
   createPage(article) {
     if (!this.databaseId) {
@@ -63,6 +71,8 @@ class NotionClient {
   /**
    * Builds the API payload.
    * @private
+   * @example
+   * const payload = client._buildPayload({ url: "https://example.com", title: "Title", summary: [], tags: [] });
    */
   _buildPayload(article) {
     // Build content blocks
@@ -129,6 +139,8 @@ class NotionClient {
   /**
    * Calls Notion API.
    * @private
+   * @example
+   * const id = client._callAPI(payload);
    */
   _callAPI(payload) {
     const options = {
@@ -144,10 +156,25 @@ class NotionClient {
 
     const response = UrlFetchApp.fetch(this.endpoint, options);
     const status = response.getResponseCode();
-    if (status < 200 || status >= 300) {
-      throw new Error("Notion API Error: HTTP " + status);
+    const responseText = response.getContentText();
+
+    let responseData = null;
+    try {
+      responseData = JSON.parse(responseText);
+    } catch (e) {
+      responseData = null;
     }
-    const responseData = JSON.parse(response.getContentText());
+
+    if (status < 200 || status >= 300) {
+      const message = responseData && responseData.message
+        ? responseData.message
+        : responseText.substring(0, 200);
+      throw new Error("Notion API Error: HTTP " + status + " - " + message);
+    }
+
+    if (!responseData) {
+      throw new Error("Notion API Error: empty response body");
+    }
 
     if (responseData.object === "error") {
       throw new Error("Notion API Error: " + responseData.message);
@@ -159,6 +186,9 @@ class NotionClient {
   /**
    * Sets the target database ID.
    * @param {string} databaseId
+   * @returns {void}
+   * @example
+   * client.setDatabaseId("DB_ID");
    */
   setDatabaseId(databaseId) {
     this.databaseId = databaseId;
