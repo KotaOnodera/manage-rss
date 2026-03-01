@@ -10,7 +10,7 @@ class OpenAIClient {
    * @param {Object} options
    * @param {string} options.apiKey - OpenAI API Key
    * @param {string} [options.model='gpt-5.2'] - Model name
-   * @param {number} [options.maxTokens=2000] - Max tokens
+   * @param {number} [options.maxCompletionTokens=2000] - Max completion tokens
    * @param {number} [options.temperature=0.3] - Temperature
    * @example
    * const client = new OpenAIClient({ apiKey: "YOUR_KEY", model: "gpt-5.2" });
@@ -18,7 +18,7 @@ class OpenAIClient {
   constructor(options = {}) {
     this.apiKey = options.apiKey || PropertiesService.getScriptProperties().getProperty('OPENAI_API_KEY');
     this.model = options.model || 'gpt-5.2';
-    this.maxTokens = options.maxTokens || 2000;
+    this.maxCompletionTokens = options.maxCompletionTokens || options.maxTokens || 2000;
     this.temperature = options.temperature || 0.3;
     this.endpoint = 'https://api.openai.com/v1/chat/completions';
 
@@ -84,7 +84,7 @@ ${content.substring(0, 12000)}`;
         { role: 'system', content: 'You are an expert Technical Writer. Always respond in Japanese.' },
         { role: 'user', content: prompt }
       ],
-      max_tokens: this.maxTokens,
+      max_completion_tokens: this.maxCompletionTokens,
       temperature: this.temperature,
       response_format: { type: 'json_object' }
     };

@@ -16,11 +16,11 @@ class SpreadsheetHandler {
     this.ss = null;
     this.rssSheet = null;
     this.techBlogSheet = null;
+    this.metaSheet = null;
+    this._metaSheetName = 'RSS_Meta';
     this._rssRowCount = 0;
     this._rssLastUpdatedColumn = [];
-    this._rssEtagColumn = [];
-    this._rssLastModifiedColumn = [];
-    this._rssFailureCountColumn = [];
+    this._metaByRowIndex = {};
   }
 
   /**
@@ -34,7 +34,8 @@ class SpreadsheetHandler {
       this.ss = SpreadsheetApp.openById(this.config.SPREADSHEET_ID);
       this.rssSheet = this._getSheet(this.config.SHEET_NAME_RSS_MASTER);
       this.techBlogSheet = this._getSheet(this.config.SHEET_NAME_TECH_BLOG);
-      if (!this.rssSheet || !this.techBlogSheet) return false;
+      this.metaSheet = this._getSheet(this._metaSheetName);
+      if (!this.rssSheet || !this.techBlogSheet || !this.metaSheet) return false;
       return true;
     } catch (e) {
       console.error(`[ERROR] Spreadsheet Open Error: ${e.message}`);
@@ -44,6 +45,7 @@ class SpreadsheetHandler {
 
   /**
    * Reads RSS data from the RSS Master sheet.
+   * Metadata (ETag/Last-Modified/failureCount) is joined from RSS_Meta.
    * @returns {Array<Object>} Array of RSS data objects.
    * @example
    * const rows = handler.getRSSData();
@@ -53,9 +55,7 @@ class SpreadsheetHandler {
       console.error('[ERROR] RSS sheet is not initialized.');
       this._rssRowCount = 0;
       this._rssLastUpdatedColumn = [];
-      this._rssEtagColumn = [];
-      this._rssLastModifiedColumn = [];
-      this._rssFailureCountColumn = [];
+      this._metaByRowIndex = {};
       return [];
     }
     const lastRow = this.rssSheet.getLastRow();
@@ -63,37 +63,37 @@ class SpreadsheetHandler {
       console.warn('[WARN] RSS_Master is empty.');
       this._rssRowCount = 0;
       this._rssLastUpdatedColumn = [];
-      this._rssEtagColumn = [];
-      this._rssLastModifiedColumn = [];
-      this._rssFailureCountColumn = [];
+      this._metaByRowIndex = {};
       return [];
     }
 
-    // A列(有効)〜K列(失敗回数)まで取得
-    const rssDataRange = this.rssSheet.getRange(2, 1, lastRow - 1, 11);
+    // Read only A-H from RSS_Master (I+ may have independent validation rules).
+    const rssDataRange = this.rssSheet.getRange(2, 1, lastRow - 1, 8);
     const rssData = rssDataRange.getValues();
     console.log(`[DEBUG] RSS Data Rows: ${rssData.length}`);
 
     this._rssRowCount = rssData.length;
     this._rssLastUpdatedColumn = rssData.map(row => row[5]);
-    this._rssEtagColumn = rssData.map(row => row[8]);
-    this._rssLastModifiedColumn = rssData.map(row => row[9]);
-    this._rssFailureCountColumn = rssData.map(row => row[10]);
+    this._metaByRowIndex = this._getRssMetaByRowIndex();
 
-    return rssData.map((row, index) => ({
-      rowIndex: index + 2, // 1-based row index in sheet
-      isEnabled: row[0],
-      frequency: row[1],
-      siteName: row[2],
-      rssUrl: row[3],
-      tagInfo: row[4],
-      lastUpdatedStr: row[5],
-      webhookUrlStr: row[6],
-      iconUrl: row[7],
-      etag: row[8],
-      lastModified: row[9],
-      failureCount: row[10]
-    }));
+    return rssData.map((row, index) => {
+      const rowIndex = index + 2;
+      const meta = this._metaByRowIndex[rowIndex] || {};
+      return {
+        rowIndex: rowIndex, // 1-based row index in sheet
+        isEnabled: row[0],
+        frequency: row[1],
+        siteName: row[2],
+        rssUrl: row[3],
+        tagInfo: row[4],
+        lastUpdatedStr: row[5],
+        webhookUrlStr: row[6],
+        iconUrl: row[7],
+        etag: meta.etag || '',
+        lastModified: meta.lastModified || '',
+        failureCount: parseInteger(meta.failureCount, 0)
+      };
+    });
   }
 
   /**
@@ -237,11 +237,12 @@ class SpreadsheetHandler {
 
   /**
    * Applies RSS metadata updates without acquiring a lock.
+   * LastUpdated stays on RSS_Master column F, and other metadata is stored in RSS_Meta.
    * @param {Object} updates
    * @returns {void}
    * @private
    * @example
-   * handler._applyRssMetadataUpdatesNoLock({ lastUpdated: { 2: new Date() } });
+   * handler._applyRssMetadataUpdatesNoLock({ lastUpdated: { 2: new Date() }, etag: { 2: 'abc' } });
    */
   _applyRssMetadataUpdatesNoLock(updates) {
     if (!this.rssSheet) {
@@ -254,9 +255,149 @@ class SpreadsheetHandler {
     }
 
     this._applyColumnUpdatesNoLock(6, this._rssLastUpdatedColumn, updates.lastUpdated, 'LastUpdated');
-    this._applyColumnUpdatesNoLock(9, this._rssEtagColumn, updates.etag, 'ETag');
-    this._applyColumnUpdatesNoLock(10, this._rssLastModifiedColumn, updates.lastModified, 'LastModified');
-    this._applyColumnUpdatesNoLock(11, this._rssFailureCountColumn, updates.failureCount, 'FailureCount');
+    this._applyMetaUpdatesNoLock(updates);
+  }
+
+  /**
+   * Applies RSS_Meta updates (etag, lastModified, failureCount).
+   * @param {Object} updates
+   * @returns {void}
+   * @private
+   * @example
+   * handler._applyMetaUpdatesNoLock({ etag: { 2: 'abc' }, failureCount: { 2: 1 } });
+   */
+  _applyMetaUpdatesNoLock(updates) {
+    if (!this.metaSheet) {
+      console.error('[ERROR] RSS_Meta sheet is not initialized.');
+      return;
+    }
+
+    const hasMetaUpdates =
+      (updates.etag && Object.keys(updates.etag).length > 0) ||
+      (updates.lastModified && Object.keys(updates.lastModified).length > 0) ||
+      (updates.failureCount && Object.keys(updates.failureCount).length > 0);
+    if (!hasMetaUpdates) return;
+
+    const metaByRowIndex = this._getRssMetaByRowIndex();
+    const updatedAt = new Date();
+    const targetRowIndices = {};
+
+    ['etag', 'lastModified', 'failureCount'].forEach(key => {
+      const map = updates[key] || {};
+      Object.keys(map).forEach(rowIndexStr => {
+        targetRowIndices[rowIndexStr] = true;
+      });
+    });
+
+    const appendRows = [];
+    const updateRows = [];
+
+    Object.keys(targetRowIndices).forEach(rowIndexStr => {
+      const rowIndex = Number(rowIndexStr);
+      if (isNaN(rowIndex)) return;
+
+      const existing = metaByRowIndex[rowIndex] || {};
+      const next = {
+        etag: existing.etag || '',
+        lastModified: existing.lastModified || '',
+        failureCount: parseInteger(existing.failureCount, 0),
+        updatedAt: existing.updatedAt || ''
+      };
+
+      if (updates.etag && Object.prototype.hasOwnProperty.call(updates.etag, rowIndexStr)) {
+        next.etag = updates.etag[rowIndexStr] || '';
+      }
+      if (updates.lastModified && Object.prototype.hasOwnProperty.call(updates.lastModified, rowIndexStr)) {
+        next.lastModified = updates.lastModified[rowIndexStr] || '';
+      }
+      if (updates.failureCount && Object.prototype.hasOwnProperty.call(updates.failureCount, rowIndexStr)) {
+        next.failureCount = parseInteger(updates.failureCount[rowIndexStr], 0);
+      }
+      next.updatedAt = updatedAt;
+
+      const rowValues = this._buildMetaRowValues(rowIndex, next);
+      if (existing.metaRowIndex) {
+        updateRows.push({ rowIndex: existing.metaRowIndex, values: rowValues });
+      } else {
+        appendRows.push(rowValues);
+      }
+
+      metaByRowIndex[rowIndex] = {
+        etag: next.etag,
+        lastModified: next.lastModified,
+        failureCount: next.failureCount,
+        updatedAt: next.updatedAt,
+        metaRowIndex: existing.metaRowIndex || null
+      };
+    });
+
+    updateRows.forEach(item => {
+      this.metaSheet.getRange(item.rowIndex, 1, 1, item.values.length).setValues([item.values]);
+    });
+
+    if (appendRows.length > 0) {
+      const startRow = this.metaSheet.getLastRow() + 1;
+      this.metaSheet.getRange(startRow, 1, appendRows.length, appendRows[0].length).setValues(appendRows);
+    }
+
+    this._metaByRowIndex = metaByRowIndex;
+    console.log(`[DEBUG] Applied RSS_Meta updates: ${Object.keys(targetRowIndices).length}`);
+  }
+
+  /**
+   * Builds one RSS_Meta row.
+   * @param {number} rowIndex
+   * @param {Object} meta
+   * @returns {Array<*>}
+   * @private
+   * @example
+   * const row = handler._buildMetaRowValues(2, { etag: 'abc', lastModified: 'Mon, 01 Jan 2024 00:00:00 GMT', failureCount: 0, updatedAt: new Date() });
+   */
+  _buildMetaRowValues(rowIndex, meta) {
+    return [
+      rowIndex,
+      meta.etag || '',
+      meta.lastModified || '',
+      parseInteger(meta.failureCount, 0),
+      meta.updatedAt || ''
+    ];
+  }
+
+  /**
+   * Reads RSS_Meta data and returns a map keyed by RSS_Master rowIndex.
+   * @returns {Object}
+   * @private
+   * @example
+   * const meta = handler._getRssMetaByRowIndex();
+   */
+  _getRssMetaByRowIndex() {
+    if (!this.metaSheet) {
+      return {};
+    }
+
+    const lastRow = this.metaSheet.getLastRow();
+    if (lastRow < 2) {
+      return {};
+    }
+
+    const lastCol = Math.max(this.metaSheet.getLastColumn(), 5);
+    const values = this.metaSheet.getRange(2, 1, lastRow - 1, lastCol).getValues();
+    const map = {};
+
+    values.forEach((row, index) => {
+      const key = parseInteger(row[0], NaN);
+      if (isNaN(key)) return;
+
+      map[key] = {
+        etag: row[1] || '',
+        lastModified: row[2] || '',
+        failureCount: parseInteger(row[3], 0),
+        updatedAt: row[4] || '',
+        metaRowIndex: index + 2
+      };
+    });
+
+    return map;
   }
 
   /**

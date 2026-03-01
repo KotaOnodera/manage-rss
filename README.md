@@ -62,6 +62,17 @@ Google Apps Script (GAS) を使用して RSS/Atom フィードを取得し、Goo
 | D | 取得日時 |
 | E | 記事発行日時 |
 
+#### シート名: `RSS_Meta`
+RSS取得のメタデータ（条件付きリクエストと失敗回数）を保存するシートです。1行目はヘッダーとして使用します。
+
+| 列 | 項目名 | 説明 |
+| :--- | :--- | :--- |
+| A | rowIndex | `RSS_Master` の行番号（2行目始まり） |
+| B | etag | 前回レスポンスの ETag |
+| C | lastModified | 前回レスポンスの Last-Modified |
+| D | failureCount | 連続失敗回数 |
+| E | updatedAt | メタデータ更新日時 |
+
 ### 2. スクリプトのデプロイ
 
 このリポジトリのコードを Google Apps Script プロジェクトに反映させます。
